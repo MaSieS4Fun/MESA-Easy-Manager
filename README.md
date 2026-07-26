@@ -1,6 +1,8 @@
 # MESA Easy Manager
 
-**Repository:** https://github.com/MaSieS4Fun/MESA-Easy-Manager
+
+<img width="962" height="709" alt="HOHLfqOWgAA7J5b" src="https://github.com/user-attachments/assets/5567214e-944e-49b6-9b9d-8f4299816be1" />
+
 
 GTK application for **aarch64 Linux** (Adreno / Turnip) that switches **only**:
 

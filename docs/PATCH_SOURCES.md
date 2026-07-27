@@ -1,101 +1,104 @@
 # Patch sources and attribution
 
 MESA Easy Manager can optionally apply community Mesa patches when compiling
-`libvulkan_freedreno.so` for Adreno / SM8550 devices.
+`libvulkan_freedreno.so`. Patches depend on the **compile profile** you select:
+
+| Profile | Devices | Patches |
+| --- | --- | --- |
+| **Generic** | Any | None (stock Mesa) |
+| **SM8550** | Odin 2, Thor, R-Pocket 6 | Batocera + ROCKNIX SM8550 |
+| **SM8750** | Odin 3 | Batocera + ROCKNIX SM8750 |
 
 Those patches are **not authored by this project**. They are fetched at compile
-time from the upstream repositories below. Always credit the original authors
-and projects.
+time from the upstream repositories below.
 
 ---
 
-## Batocera Custom Qualcomm Builds
+## SM8550 (Odin 2 / Thor / R-Pocket 6)
 
-**Repository:**  
-https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds
+### Batocera
 
-**Pinned tree used by this app:**  
+**Path:**  
 https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/tree/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d
 
-**Commit:**  
-`2457d95627e061cd544efdddbf99e237456ab2a9`
+**Commit:** `2457d95627e061cd544efdddbf99e237456ab2a9`
 
-**Patch file:**
-
-| File | Direct link |
+| File | Link |
 | --- | --- |
-| `001-fix-freedreno-vulkan.patch` | [view on GitHub](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/blob/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d/001-fix-freedreno-vulkan.patch) |
+| `001-fix-freedreno-vulkan.patch` | [view](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/blob/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d/001-fix-freedreno-vulkan.patch) |
 
-**What it does:**  
-Soft-fix for Freedreno / Turnip Vulkan submit synchronization in
-`src/freedreno/vulkan/tu_knl_drm_msm.cc` (sets `extra_wait_count` /
-`extra_signal_count` to `0`). This is important on Adreno 7XX with recent Mesa;
-without it, simple tests such as `vkcube` may abort.
+Soft Vulkan submit/sync fix for Adreno 7XX (`tu_knl_drm_msm.cc`).
 
-**Raw download URL pattern used by the app:**
+### ROCKNIX
 
-```text
-https://raw.githubusercontent.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d/<file>.patch
-```
+**Path:**  
+https://github.com/ROCKNIX/distribution/tree/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550
+
+| File | Link |
+| --- | --- |
+| `0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch` | [view](https://github.com/ROCKNIX/distribution/blob/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550/0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch) |
+
+IR3 bindless UBO const-lowering fix for SM8550 / Adreno 740.
 
 ---
 
-## ROCKNIX
+## SM8750 (Odin 3)
 
-**Repository:**  
-https://github.com/ROCKNIX/distribution
+### Batocera
 
-**Branch:** `next`
+**Path:**  
+https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/tree/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/qualcomm/sm8750/patches/mesa3d
 
-**Patch directory:**  
-https://github.com/ROCKNIX/distribution/tree/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550
-
-**Patch file (current):**
-
-| File | Direct link |
+| File | Link |
 | --- | --- |
-| `0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch` | [view on GitHub](https://github.com/ROCKNIX/distribution/blob/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550/0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch) |
+| `0001-add-a830-chip-id.patch` | [view](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/blob/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/qualcomm/sm8750/patches/mesa3d/0001-add-a830-chip-id.patch) |
 
-**What it does:**  
-Adjusts bindless UBO const handling in
-`src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c` for SM8550 / Adreno 740.
+### ROCKNIX
 
-**Raw download URL pattern used by the app:**
+**Path:**  
+https://github.com/ROCKNIX/distribution/tree/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8750
 
-```text
-https://raw.githubusercontent.com/ROCKNIX/distribution/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550/<file>.patch
-```
+| File | Link |
+| --- | --- |
+| `0001-add-a830-chip-id.patch` | [view](https://github.com/ROCKNIX/distribution/blob/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8750/0001-add-a830-chip-id.patch) |
 
-ROCKNIX may add or remove patches over time. The app lists whatever `.patch`
-files are present in that folder when you compile.
+Adds Adreno **a830** chip id support for SM8750.
 
 ---
 
 ## How MESA Easy Manager uses them
 
-1. Before **Compile** / **Recompile**, the UI queries both GitHub sources.
-2. The dialog shows **both URLs** and the patch files found, grouped by source.
-3. If you choose **Apply patches & compile**, the app downloads and applies them
-   (Batocera first, then ROCKNIX), then builds Mesa.
-4. If you choose **Compile without patches**, stock Mesa sources are used.
+1. On **Compile** / **Recompile**, choose **Generic**, **SM8550**, or **SM8750**.
+2. **Generic** builds stock Mesa immediately (no patch fetch).
+3. **SM8550** / **SM8750** fetch that platform’s Batocera + ROCKNIX patches, show both URLs, then ask:
+   - Apply patches & compile
+   - Compile without patches
+   - Cancel
+4. Identical patch contents are deduplicated by SHA-256. Same filename from
+   both mirrors (typical for SM8750 `0001-add-a830-chip-id.patch`) keeps the
+   Batocera copy so two near-identical hunks are not applied.
 
-Identical patch contents from different mirrors are deduplicated by SHA-256.
+---
+
+## Devel tip
+
+The list always includes a top **devel** entry. Compiling it shallow-clones:
+
+```text
+https://gitlab.freedesktop.org/mesa/mesa.git
+```
+
+Stored as `~/MESA-Drivers/devel/`. This is unstable by nature; the UI warns before build/install.
 
 ---
 
 ## Related Mesa upstream context
 
-- Issue: [mesa#14656](https://gitlab.freedesktop.org/mesa/mesa/-/issues/14656)  
-  Turnip / Adreno 7 series regressions discussed upstream.
-- Mesa releases / archives:  
-  https://mesa3d.org/ · https://docs.mesa3d.org/relnotes.html · https://archive.mesa3d.org/
-
----
+- Issue: [mesa#14656](https://gitlab.freedesktop.org/mesa/mesa/-/issues/14656)
+- Releases / archives: https://mesa3d.org/ · https://docs.mesa3d.org/relnotes.html · https://archive.mesa3d.org/
 
 ## License note
 
 This application's own code is MIT-licensed (see [LICENSE](../LICENSE)).
 
-Batocera and ROCKNIX patches remain under the copyright and license terms of
-their respective upstream projects. Do not relicense or strip attribution when
-redistributing builds that include those patches.
+Batocera and ROCKNIX patches remain under their respective upstream licenses.

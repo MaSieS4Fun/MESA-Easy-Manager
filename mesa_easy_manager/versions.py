@@ -7,10 +7,16 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Iterable
 
-from .constants import MIN_VERSION, RELNOTES_URL, USER_AGENT
+from .constants import DEVEL_VERSION, MIN_VERSION, RELNOTES_URL, USER_AGENT
+
+
+def is_devel(version: str) -> bool:
+    return version.strip().lower() == DEVEL_VERSION
 
 
 def parse_version(text: str) -> tuple[int, int, int]:
+    if is_devel(text):
+        raise ValueError("devel is not a numeric Mesa version")
     parts = text.strip().split(".")
     if len(parts) != 3:
         raise ValueError(f"Invalid version: {text}")
@@ -21,6 +27,18 @@ def format_version(version: tuple[int, int, int]) -> str:
     return f"{version[0]}.{version[1]}.{version[2]}"
 
 
+def version_sort_key(version: str) -> tuple[int, int, int, int]:
+    """
+    Sort key for UI lists (use with reverse=True).
+
+    devel always sorts above every numeric release.
+    """
+    if is_devel(version):
+        return (1, 0, 0, 0)
+    major, minor, patch = parse_version(version)
+    return (0, major, minor, patch)
+
+
 @dataclass(frozen=True)
 class RemoteVersion:
     version: str
@@ -28,6 +46,10 @@ class RemoteVersion:
     @property
     def key(self) -> tuple[int, int, int]:
         return parse_version(self.version)
+
+    @property
+    def is_devel(self) -> bool:
+        return is_devel(self.version)
 
 
 def _fetch_text(url: str, timeout: float = 30.0) -> str:
@@ -42,23 +64,19 @@ def _fetch_text(url: str, timeout: float = 30.0) -> str:
 
 def fetch_remote_versions(min_version: tuple[int, int, int] = MIN_VERSION) -> list[RemoteVersion]:
     """
-    Discover stable Mesa releases from the official release notes index.
-
-    Source of truth: https://docs.mesa3d.org/relnotes.html (linked from mesa3d.org).
-    Only stable x.y.z versions are returned (no RCs).
+    Discover stable Mesa releases from the official release notes index,
+    plus a synthetic top entry for the rolling devel git tip.
     """
     html = _fetch_text(RELNOTES_URL)
     found: set[str] = set()
 
-    # Primary: relnotes/X.Y.Z.html links used by docs.mesa3d.org
     for match in re.finditer(r"relnotes/(\d+\.\d+\.\d+)\.html", html):
         found.add(match.group(1))
 
-    # Secondary: visible "X.Y.Z release notes" labels
     for match in re.finditer(r"(\d+\.\d+\.\d+)\s+release notes", html, flags=re.IGNORECASE):
         found.add(match.group(1))
 
-    versions: list[RemoteVersion] = []
+    versions: list[RemoteVersion] = [RemoteVersion(version=DEVEL_VERSION)]
     for raw in found:
         try:
             key = parse_version(raw)
@@ -67,7 +85,7 @@ def fetch_remote_versions(min_version: tuple[int, int, int] = MIN_VERSION) -> li
         if key >= min_version:
             versions.append(RemoteVersion(version=raw))
 
-    versions.sort(key=lambda item: item.key, reverse=True)
+    versions.sort(key=lambda item: version_sort_key(item.version), reverse=True)
     return versions
 
 

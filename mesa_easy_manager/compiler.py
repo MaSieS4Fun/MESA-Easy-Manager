@@ -9,9 +9,17 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-from .constants import ARCHIVE_BASE_URL, BUILD_ROOT, LIBRARY_NAME, USER_AGENT
+from .constants import (
+    ARCHIVE_BASE_URL,
+    BUILD_ROOT,
+    DEVEL_VERSION,
+    LIBRARY_NAME,
+    MESA_GIT_URL,
+    USER_AGENT,
+)
 from .local_store import store_compiled_library
 from .rocknix import RocknixPatch, download_patches
+from .versions import is_devel
 
 LogFn = Callable[[str], None]
 
@@ -40,6 +48,28 @@ def download_source(version: str, destination: Path, log: LogFn | None = None) -
     return destination
 
 
+def clone_devel_source(destination: Path, log: LogFn | None = None) -> Path:
+    """Shallow-clone Mesa main for the rolling devel build."""
+    if destination.exists():
+        shutil.rmtree(destination, ignore_errors=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _log(log, f"Cloning Mesa devel (shallow): {MESA_GIT_URL}")
+    _run(
+        [
+            "git",
+            "clone",
+            "--depth",
+            "1",
+            "--single-branch",
+            MESA_GIT_URL,
+            str(destination),
+        ],
+        cwd=None,
+        log=log,
+    )
+    return destination
+
+
 def _run(cmd: list[str], cwd: Path | None, log: LogFn | None) -> None:
     _log(log, "$ " + " ".join(cmd))
     process = subprocess.Popen(
@@ -62,7 +92,6 @@ def _find_built_library(build_dir: Path) -> Path:
     candidates = list(build_dir.rglob(LIBRARY_NAME))
     if not candidates:
         raise CompileError(f"Built library {LIBRARY_NAME} was not found under {build_dir}")
-    # Prefer the freedreno vulkan output path when multiple matches exist.
     for path in candidates:
         if "freedreno" in str(path):
             return path
@@ -86,24 +115,18 @@ def _apply_patch_file(source_dir: Path, patch_file: Path, log: LogFn | None) -> 
     _log(log, f"Applied {patch_file.name}")
 
 
-def _download_rocknix_patches(
-    rocknix_patches: list[RocknixPatch],
+def _download_community_patches(
+    patches: list[RocknixPatch],
     work_patches_dir: Path,
     log: LogFn | None,
 ) -> list[Path]:
-    if not rocknix_patches:
+    if not patches:
         return []
-    _log(log, f"Downloading {len(rocknix_patches)} community patch(es)…")
-    files = download_patches(rocknix_patches, work_patches_dir)
-    return files
+    _log(log, f"Downloading {len(patches)} community patch(es)…")
+    return download_patches(patches, work_patches_dir)
 
 
 def _meson_setup(source_dir: Path, build_dir: Path, log: LogFn | None) -> None:
-    """
-    Configure a minimal Mesa build that only produces the Freedreno Vulkan driver.
-
-    Uses msm KMD (DRM) which matches Adreno devices on mainline/Armbian kernels.
-    """
     options = [
         "meson",
         "setup",
@@ -128,8 +151,6 @@ def _meson_setup(source_dir: Path, build_dir: Path, log: LogFn | None) -> None:
         "-Dbuild-tests=false",
     ]
 
-    # Optional flags that exist on newer Mesa; ignore if meson rejects them by
-    # falling back to a slightly smaller option set.
     try:
         _run(options + ["-Dopengl=disabled"], cwd=None, log=log)
         return
@@ -148,37 +169,38 @@ def compile_version(
     log: LogFn | None = None,
 ) -> Path:
     """
-    Compile libvulkan_freedreno.so for the given Mesa release and store it.
+    Compile libvulkan_freedreno.so for a Mesa release or rolling devel tip.
 
-    When apply_patches is True, community SM8550 patches (Batocera + ROCKNIX)
-    are applied before the build.
-
-    The temporary project/build directory is removed completely afterwards.
+    Stable versions are fetched from archive.mesa3d.org.
+    devel is cloned from gitlab.freedesktop.org/mesa/mesa.git (shallow).
     """
-    work_root = BUILD_ROOT / version
+    store_name = DEVEL_VERSION if is_devel(version) else version
+    work_root = BUILD_ROOT / store_name
     if work_root.exists():
         shutil.rmtree(work_root, ignore_errors=True)
     work_root.mkdir(parents=True, exist_ok=True)
 
-    archive_path = work_root / f"mesa-{version}.tar.xz"
     extract_dir = work_root / "src"
     build_dir = work_root / "build"
     work_patches_dir = work_root / "patches"
 
     try:
-        download_source(version, archive_path, log=log)
-        _log(log, "Extracting source archive...")
-        extract_dir.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(archive_path, "r:xz") as archive:
-            archive.extractall(path=extract_dir)
-
-        source_candidates = [p for p in extract_dir.iterdir() if p.is_dir()]
-        if not source_candidates:
-            raise CompileError("Extracted Mesa source directory was not found")
-        source_dir = source_candidates[0]
+        if is_devel(version):
+            source_dir = clone_devel_source(extract_dir / "mesa", log=log)
+        else:
+            archive_path = work_root / f"mesa-{version}.tar.xz"
+            download_source(version, archive_path, log=log)
+            _log(log, "Extracting source archive...")
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(archive_path, "r:xz") as archive:
+                archive.extractall(path=extract_dir)
+            source_candidates = [p for p in extract_dir.iterdir() if p.is_dir()]
+            if not source_candidates:
+                raise CompileError("Extracted Mesa source directory was not found")
+            source_dir = source_candidates[0]
 
         if apply_patches:
-            patches = _download_rocknix_patches(
+            patches = _download_community_patches(
                 rocknix_patches or [],
                 work_patches_dir,
                 log=log,
@@ -192,7 +214,6 @@ def compile_version(
 
         _meson_setup(source_dir, build_dir, log=log)
 
-        # Prefer the known Turnip output target; fall back to the library name.
         targets = [
             "src/freedreno/vulkan/libvulkan_freedreno.so",
             LIBRARY_NAME,
@@ -211,7 +232,7 @@ def compile_version(
             raise CompileError(str(last_error) if last_error else "Build produced no library")
 
         _log(log, f"Built library: {built}")
-        stored = store_compiled_library(version, built)
+        stored = store_compiled_library(store_name, built)
         _log(log, f"Stored library at {stored}")
         return stored
     finally:

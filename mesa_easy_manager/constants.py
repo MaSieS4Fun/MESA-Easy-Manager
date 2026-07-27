@@ -6,9 +6,13 @@ from pathlib import Path
 
 APP_NAME = "MESA Easy Manager"
 APP_ID = "org.mesa.easy-manager"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.5.0"
 
 MIN_VERSION = (25, 0, 0)
+
+# Rolling Mesa git tip (stored as ~/MESA-Drivers/devel/).
+DEVEL_VERSION = "devel"
+MESA_GIT_URL = "https://gitlab.freedesktop.org/mesa/mesa.git"
 
 HOME = Path.home()
 DRIVERS_DIR = HOME / "MESA-Drivers"

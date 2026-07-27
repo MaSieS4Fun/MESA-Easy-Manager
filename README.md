@@ -10,16 +10,20 @@ GTK application for **aarch64 Linux** (Adreno / Turnip) that switches **only**:
 
 It does **not** replace the rest of the system Mesa stack.
 
-Designed for devices such as the **AYN Odin 2 (QCS8550 / Adreno 740)**, where some games and emulators work better on specific Mesa releases.
+Designed for Qualcomm handhelds such as the **AYN Odin 2 (SM8550 / Adreno 740)** and **AYN Odin 3 (SM8750 / Adreno 830)**, where some games and emulators work better on specific Mesa releases.
 
 ---
 
 ## Features
 
 - Lists official Mesa releases **≥ 25.0.0** from [mesa3d.org](https://mesa3d.org/) ([release notes](https://docs.mesa3d.org/relnotes.html))
+- Always shows a top **devel** entry (Mesa git tip) with an instability warning
 - Warns when a new release is not yet stored under `~/MESA-Drivers/`
-- Compiles `libvulkan_freedreno.so` from the official Mesa archive and stores it locally
-- Before each **Compile** / **Recompile**, checks community patches from **Batocera** and **ROCKNIX** and asks whether to apply them
+- Compiles `libvulkan_freedreno.so` from the official Mesa archive (or git for devel) and stores it locally
+- Before each **Compile** / **Recompile**, choose a profile:
+  - **Generic** — stock Mesa, no device patches
+  - **SM8550** — Odin 2 / Thor / R-Pocket 6 (Batocera + ROCKNIX SM8550; then ask apply or not)
+  - **SM8750** — Odin 3 (Batocera + ROCKNIX SM8750; then ask apply or not)
 - **Install** replaces the system library (password via Polkit / `pkexec`)
 - **Restore MESA system default** restores the original system library
 - No password prompt when opening the app — only when replacing the system library
@@ -28,29 +32,25 @@ Designed for devices such as the **AYN Odin 2 (QCS8550 / Adreno 740)**, where so
 
 ## Patch sources (attribution)
 
-Optional patches applied at compile time are downloaded from these upstream projects. **MESA Easy Manager does not claim authorship of those patches.**
+Optional patches applied at compile time are downloaded from upstream. **MESA Easy Manager does not claim authorship of those patches.** Full detail: [docs/PATCH_SOURCES.md](docs/PATCH_SOURCES.md).
 
-### 1. Batocera Custom Qualcomm Builds
-
-| | |
-| --- | --- |
-| Project | [suckbluefrog/Batocera-Custom-Qualcomm-Builds](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds) |
-| Path | [`board/batocera/patches/mesa3d`](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/tree/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d) |
-| Commit | [`2457d95627e061cd544efdddbf99e237456ab2a9`](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/tree/2457d95627e061cd544efdddbf99e237456ab2a9) |
-| Patch | [`001-fix-freedreno-vulkan.patch`](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/blob/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d/001-fix-freedreno-vulkan.patch) |
-| Purpose | Soft Vulkan submit/sync fix in `tu_knl_drm_msm.cc` (critical for Adreno 7XX / `vkcube`) |
-
-### 2. ROCKNIX
+### SM8550 — Batocera + ROCKNIX
 
 | | |
 | --- | --- |
-| Project | [ROCKNIX/distribution](https://github.com/ROCKNIX/distribution) |
-| Branch | [`next`](https://github.com/ROCKNIX/distribution/tree/next) |
-| Path | [`projects/ROCKNIX/packages/graphics/mesa/patches/SM8550`](https://github.com/ROCKNIX/distribution/tree/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550) |
-| Patch | [`0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch`](https://github.com/ROCKNIX/distribution/blob/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550/0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch) |
-| Purpose | IR3 bindless UBO const-lowering fix for SM8550 / Adreno 740 |
+| Batocera | [`board/batocera/patches/mesa3d`](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/tree/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d) — [`001-fix-freedreno-vulkan.patch`](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/blob/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/patches/mesa3d/001-fix-freedreno-vulkan.patch) |
+| ROCKNIX | [`patches/SM8550`](https://github.com/ROCKNIX/distribution/tree/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550) — bindless UBO patch |
 
-### Recommended combination
+### SM8750 — Batocera + ROCKNIX
+
+| | |
+| --- | --- |
+| Batocera | [`qualcomm/sm8750/patches/mesa3d`](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds/tree/2457d95627e061cd544efdddbf99e237456ab2a9/board/batocera/qualcomm/sm8750/patches/mesa3d) |
+| ROCKNIX | [`patches/SM8750`](https://github.com/ROCKNIX/distribution/tree/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8750) |
+
+Both SM8750 trees currently ship `0001-add-a830-chip-id.patch`.
+
+### Recommended combination (SM8550)
 
 For Adreno 740 (SM8550), apply **both**:
 
@@ -75,11 +75,12 @@ See also [docs/PATCH_SOURCES.md](docs/PATCH_SOURCES.md).
 - GTK 3 + PyGObject (`python3-gi`, `gir1.2-gtk-3.0`)
 - PolicyKit (`pkexec`) for install/restore
 - For compile: `meson`, `ninja`, `gcc`, and Mesa build dependencies
+- For **devel** builds: `git` (shallow clone of Mesa upstream)
 
 ### Debian / Armbian
 
 ```bash
-sudo apt install python3-gi gir1.2-gtk-3.0 policykit-1 \
+sudo apt install python3-gi gir1.2-gtk-3.0 policykit-1 git \
   meson ninja-build build-essential python3-mako python3-yaml \
   libdrm-dev libexpat1-dev libwayland-dev wayland-protocols \
   libx11-dev libxext-dev libxdamage-dev libx11-xcb-dev \
@@ -106,12 +107,15 @@ Or:
 python3 -m mesa_easy_manager
 ```
 
-### AppImage
+### AppImage (recommended)
+
+Download the latest **`MESA_Easy_Manager-*-aarch64.AppImage`** from
+[GitHub Releases](https://github.com/MaSieS4Fun/MESA-Easy-Manager/releases), or build locally:
 
 ```bash
 ./packaging/build-appimage.sh
-chmod +x dist/MESA_Easy_Manager-*-*.AppImage
-./dist/MESA_Easy_Manager-*-*.AppImage
+chmod +x dist/MESA_Easy_Manager-*-aarch64.AppImage
+./dist/MESA_Easy_Manager-*-aarch64.AppImage
 ```
 
 The AppImage bundles application code. Host packages still required:
@@ -119,6 +123,8 @@ The AppImage bundles application code. Host packages still required:
 ```bash
 sudo apt install python3-gi gir1.2-gtk-3.0 policykit-1
 ```
+
+For **devel** compiles from the AppImage, `git` must also be installed on the host.
 
 ---
 
@@ -128,6 +134,8 @@ sudo apt install python3-gi gir1.2-gtk-3.0 policykit-1
 ~/MESA-Drivers/
   original-system-lib/
     libvulkan_freedreno.so   # backup of the system library (first change only)
+  devel/
+    libvulkan_freedreno.so   # rolling Mesa git tip (unstable)
   25.3.6/
     libvulkan_freedreno.so
   26.0.8/
@@ -154,11 +162,16 @@ Restart Vulkan apps (or the session) after switching.
 
 ### Compile
 
-1. Downloads `https://archive.mesa3d.org/mesa-<version>.tar.xz`
-2. Optionally applies Batocera + ROCKNIX patches (user choice)
-3. Configures a minimal Meson build (`-Dvulkan-drivers=freedreno`, `-Dfreedreno-kmds=msm`)
-4. Builds and stores `libvulkan_freedreno.so` under `~/MESA-Drivers/<version>/`
-5. Deletes the temporary build directory under `~/.cache/mesa-easy-manager/build/`
+1. Choose a **compile profile**:
+   - **Generic** — stock Mesa, no device patches
+   - **SM8550** — Odin 2 / Thor / R-Pocket 6
+   - **SM8750** — Odin 3
+2. For **SM8550** / **SM8750**, the app fetches Batocera + ROCKNIX patches for that SoC and asks whether to apply them.
+3. Downloads the official Mesa archive (`https://archive.mesa3d.org/mesa-<version>.tar.xz`), or shallow-clones Mesa git for **devel**
+4. Optionally applies the selected community patches (user choice)
+5. Configures a minimal Meson build (`-Dvulkan-drivers=freedreno`, `-Dfreedreno-kmds=msm`)
+6. Builds and stores `libvulkan_freedreno.so` under `~/MESA-Drivers/<version>/` (or `~/MESA-Drivers/devel/`)
+7. Deletes the temporary build directory under `~/.cache/mesa-easy-manager/build/`
 
 ---
 
@@ -176,8 +189,20 @@ Restart Vulkan apps (or the session) after switching.
 mesa_easy_manager/     # Python application (GTK UI + core logic)
 scripts/               # pkexec helper for install/restore
 packaging/             # AppImage build (AppRun, desktop, icon, script)
-docs/                  # Extra documentation
+docs/                  # Extra documentation (patches, releases)
 ```
+
+---
+
+## Releases
+
+| Version | Highlights |
+| --- | --- |
+| **1.5.0** | Compile profiles (Generic / SM8550 / SM8750), rolling **devel** tip, SM8750 patch support |
+| **1.0.0** | Initial release — SM8550 Batocera + ROCKNIX patches, AppImage |
+
+See [CHANGELOG.md](CHANGELOG.md) for full notes. AppImages are attached to each
+[GitHub Release](https://github.com/MaSieS4Fun/MESA-Easy-Manager/releases).
 
 ---
 
@@ -196,5 +221,5 @@ Third-party patches remain under their respective upstream licenses and copyrigh
 ## Credits
 
 - [Mesa 3D](https://mesa3d.org/) — Freedreno / Turnip Vulkan driver
-- [ROCKNIX](https://github.com/ROCKNIX/distribution) — SM8550 Mesa patches
-- [Batocera Custom Qualcomm Builds](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds) — Freedreno Vulkan sync patch
+- [ROCKNIX](https://github.com/ROCKNIX/distribution) — SM8550 / SM8750 Mesa patches
+- [Batocera Custom Qualcomm Builds](https://github.com/suckbluefrog/Batocera-Custom-Qualcomm-Builds) — Freedreno Vulkan sync and SM8750 chip-id patches

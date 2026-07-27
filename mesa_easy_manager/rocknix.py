@@ -1,4 +1,4 @@
-"""Fetch community Mesa patches for Adreno / SM8550 (ROCKNIX + Batocera)."""
+"""Fetch community Mesa patches (ROCKNIX + Batocera) per SoC profile."""
 
 from __future__ import annotations
 
@@ -7,36 +7,85 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 from .constants import USER_AGENT
 
-# --- ROCKNIX (SM8550) ---------------------------------------------------------
 ROCKNIX_REPO = "ROCKNIX/distribution"
 ROCKNIX_REF = "next"
 ROCKNIX_PATCHES_ROOT = "projects/ROCKNIX/packages/graphics/mesa/patches"
-DEFAULT_PLATFORM = "SM8550"
 
-ROCKNIX_PATCHES_URL = (
-    f"https://github.com/{ROCKNIX_REPO}/tree/{ROCKNIX_REF}/"
-    f"{ROCKNIX_PATCHES_ROOT}/{DEFAULT_PLATFORM}"
-)
-
-# --- Batocera Custom Qualcomm builds -----------------------------------------
-# Soft Vulkan submit sync fix for Adreno 7XX (kernel 7 / SM8550).
-# Identical to local "kernel 7 parch/001.patch".
 BATOCERA_REPO = "suckbluefrog/Batocera-Custom-Qualcomm-Builds"
 BATOCERA_REF = "2457d95627e061cd544efdddbf99e237456ab2a9"
-BATOCERA_PATCHES_ROOT = "board/batocera/patches/mesa3d"
 
-BATOCERA_PATCHES_URL = (
-    f"https://github.com/{BATOCERA_REPO}/tree/{BATOCERA_REF}/{BATOCERA_PATCHES_ROOT}"
-)
+# Legacy SM8550 Batocera path (kernel-7 / Adreno 740 sync + UBO set).
+BATOCERA_SM8550_ROOT = "board/batocera/patches/mesa3d"
+# SM8750 / Adreno 830 chip-id patches live under the Qualcomm board tree.
+BATOCERA_SM8750_ROOT = "board/batocera/qualcomm/sm8750/patches/mesa3d"
 
+DEFAULT_PLATFORM = "SM8550"
+
+
+class CompileProfile(Enum):
+    GENERIC = "generic"
+    SM8550 = "SM8550"
+    SM8750 = "SM8750"
+
+
+PROFILE_LABELS = {
+    CompileProfile.GENERIC: "Generic (no device patches)",
+    CompileProfile.SM8550: "SM8550 (Odin 2, Thor, R-Pocket 6)",
+    CompileProfile.SM8750: "SM8750 (Odin 3)",
+}
+
+
+@dataclass(frozen=True)
+class PlatformSources:
+    platform: str
+    rocknix_url: str
+    batocera_url: str
+    batocera_root: str
+    devices: str
+
+
+def platform_sources(platform: str) -> PlatformSources:
+    rocknix_url = (
+        f"https://github.com/{ROCKNIX_REPO}/tree/{ROCKNIX_REF}/"
+        f"{ROCKNIX_PATCHES_ROOT}/{platform}"
+    )
+    if platform == "SM8750":
+        batocera_root = BATOCERA_SM8750_ROOT
+        devices = "Odin 3 (SM8750 / Adreno 830)"
+    else:
+        batocera_root = BATOCERA_SM8550_ROOT
+        devices = "Odin 2, Thor, R-Pocket 6 (SM8550 / Adreno 740)"
+    batocera_url = (
+        f"https://github.com/{BATOCERA_REPO}/tree/{BATOCERA_REF}/{batocera_root}"
+    )
+    return PlatformSources(
+        platform=platform,
+        rocknix_url=rocknix_url,
+        batocera_url=batocera_url,
+        batocera_root=batocera_root,
+        devices=devices,
+    )
+
+
+# Backwards-compatible module-level URLs (SM8550 default).
+_default = platform_sources(DEFAULT_PLATFORM)
+ROCKNIX_PATCHES_URL = _default.rocknix_url
+BATOCERA_PATCHES_URL = _default.batocera_url
+BATOCERA_PATCHES_ROOT = _default.batocera_root
 PATCH_SOURCES_SUMMARY = (
-    f"Batocera: {BATOCERA_PATCHES_URL}\n"
-    f"ROCKNIX:  {ROCKNIX_PATCHES_URL}"
+    f"Batocera: {_default.batocera_url}\n"
+    f"ROCKNIX:  {_default.rocknix_url}"
 )
+
+
+def patch_sources_summary(platform: str) -> str:
+    src = platform_sources(platform)
+    return f"Batocera: {src.batocera_url}\nROCKNIX:  {src.rocknix_url}"
 
 
 @dataclass(frozen=True)
@@ -62,7 +111,6 @@ class MesaPatch:
         return f"[{self.source}] {self.name}"
 
 
-# Backwards-compatible alias used by older call sites.
 RocknixPatch = MesaPatch
 
 
@@ -70,7 +118,6 @@ class PatchFetchError(RuntimeError):
     pass
 
 
-# Keep old name used by UI/compiler imports.
 RocknixError = PatchFetchError
 
 
@@ -148,34 +195,31 @@ def fetch_rocknix_patches(platform: str = DEFAULT_PLATFORM) -> list[MesaPatch]:
     )
 
 
-def fetch_batocera_patches() -> list[MesaPatch]:
+def fetch_batocera_patches(platform: str = DEFAULT_PLATFORM) -> list[MesaPatch]:
+    src = platform_sources(platform)
     return _list_github_patches(
         repo=BATOCERA_REPO,
         ref=BATOCERA_REF,
-        root=BATOCERA_PATCHES_ROOT,
+        root=src.batocera_root,
         source="batocera",
     )
 
 
 def fetch_patches(platform: str = DEFAULT_PLATFORM) -> list[MesaPatch]:
     """
-    Collect the known-good SM8550 / Adreno 740 community patch set.
+    Collect community patches for SM8550 or SM8750.
 
-    Required combo (same as local "kernel 7 parch"):
-      1. Batocera 001-fix-freedreno-vulkan.patch  — soft vm_bind sync fix
-      2. ROCKNIX bindless UBO patch                — IR3 const lowering fix
-
-    ROCKNIX alone is NOT enough: without the Batocera Vulkan patch, Turnip often
-    crashes on queue submit (e.g. vkcube assertion in demo_flush_init_cmd).
-
-    The old full "000-fix-a740-vulkan" revert is intentionally NOT used: it is a
-    heavier alternative to Batocera 001 and tends to regress more workloads.
+    SM8550: Batocera Vulkan sync fix + ROCKNIX bindless UBO (Adreno 740).
+    SM8750: Batocera + ROCKNIX a830 chip-id patches (Adreno 830 / Odin 3).
     """
+    if platform not in {"SM8550", "SM8750"}:
+        raise PatchFetchError(f"Unsupported patch platform: {platform}")
+
     errors: list[str] = []
     collected: list[MesaPatch] = []
 
     try:
-        collected.extend(fetch_batocera_patches())
+        collected.extend(fetch_batocera_patches(platform))
     except Exception as exc:  # noqa: BLE001
         errors.append(f"Batocera: {exc}")
 
@@ -187,9 +231,9 @@ def fetch_patches(platform: str = DEFAULT_PLATFORM) -> list[MesaPatch]:
     if not collected and errors:
         raise PatchFetchError("; ".join(errors))
 
-    # Deduplicate by downloaded content hash (Batocera 001 == local 001, etc.).
     unique: list[MesaPatch] = []
     seen_content: set[str] = set()
+    seen_names: set[str] = set()
     for patch in collected:
         try:
             blob = _http_bytes(patch.download_url)
@@ -199,7 +243,12 @@ def fetch_patches(platform: str = DEFAULT_PLATFORM) -> list[MesaPatch]:
         digest = hashlib.sha256(blob).hexdigest()
         if digest in seen_content:
             continue
+        # Same filename from Batocera + ROCKNIX (e.g. SM8750 a830) — keep first
+        # (Batocera is collected first) so we do not apply two near-identical hunks.
+        if patch.name in seen_names:
+            continue
         seen_content.add(digest)
+        seen_names.add(patch.name)
         unique.append(
             MesaPatch(
                 name=patch.name,
@@ -212,7 +261,6 @@ def fetch_patches(platform: str = DEFAULT_PLATFORM) -> list[MesaPatch]:
             )
         )
 
-    # Prefer Batocera Vulkan fix first, then ROCKNIX / others by name.
     def sort_key(item: MesaPatch) -> tuple[int, str]:
         priority = 0 if item.source == "batocera" else 1
         return priority, item.name
@@ -234,7 +282,6 @@ def download_patches(
     destination.mkdir(parents=True, exist_ok=True)
     saved: list[Path] = []
     for index, patch in enumerate(patches, start=1):
-        # Preserve apply order regardless of original filenames.
         target = destination / f"{index:02d}-{patch.source}-{patch.name}"
         target.write_bytes(_http_bytes(patch.download_url))
         saved.append(target)
@@ -249,7 +296,6 @@ def summarize_patches(patches: list[MesaPatch]) -> str:
     for patch in patches:
         by_source.setdefault(patch.source, []).append(patch)
 
-    # Stable display order: Batocera first, then ROCKNIX, then anything else.
     order = ["batocera", "rocknix"]
     keys = [key for key in order if key in by_source]
     keys.extend(sorted(key for key in by_source if key not in order))

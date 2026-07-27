@@ -9,4 +9,4 @@ Terminal=false
 Categories=System;Settings;
 Keywords=mesa;vulkan;freedreno;adreno;turnip;driver;
 StartupNotify=true
-X-AppImage-Version=1.0.0
+X-AppImage-Version=1.5.0

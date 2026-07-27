@@ -14,22 +14,37 @@ from gi.repository import GLib, Gtk, Pango
 
 from mesa_easy_manager import __version__
 from mesa_easy_manager.compiler import compile_version
-from mesa_easy_manager.constants import APP_NAME, DRIVERS_DIR, MESA_NEWS_URL, RELNOTES_URL, SYSTEM_LIBRARY
+from mesa_easy_manager.constants import (
+    APP_NAME,
+    DEVEL_VERSION,
+    DRIVERS_DIR,
+    MESA_GIT_URL,
+    MESA_NEWS_URL,
+    RELNOTES_URL,
+    SYSTEM_LIBRARY,
+)
 from mesa_easy_manager.installer import install_version, restore_system_default
-from mesa_easy_manager.local_store import detect_active_source, has_original_backup, list_local_versions, local_version_set
+from mesa_easy_manager.local_store import (
+    detect_active_source,
+    has_original_backup,
+    list_local_versions,
+    local_version_set,
+)
 from mesa_easy_manager.rocknix import (
-    BATOCERA_PATCHES_URL,
-    DEFAULT_PLATFORM,
-    PATCH_SOURCES_SUMMARY,
-    ROCKNIX_PATCHES_URL,
+    PROFILE_LABELS,
+    CompileProfile,
     RocknixPatch,
     fetch_patches,
+    patch_sources_summary,
+    platform_sources,
     summarize_patches,
 )
 from mesa_easy_manager.versions import (
     RemoteVersion,
     fetch_remote_versions,
     filter_missing,
+    is_devel,
+    version_sort_key,
 )
 
 
@@ -135,9 +150,8 @@ class MainWindow(Gtk.Window):
 
         self.connect("destroy", Gtk.main_quit)
         self.append_log(f"Welcome to {APP_NAME}. Sources: {MESA_NEWS_URL} / {RELNOTES_URL}")
-        self.append_log("Community Mesa patches (Batocera + ROCKNIX SM8550):")
-        for line in PATCH_SOURCES_SUMMARY.splitlines():
-            self.append_log(f"  {line}")
+        self.append_log(f"Devel tip: {MESA_GIT_URL}")
+        self.append_log("Compile profiles: Generic | SM8550 (Odin 2/Thor/R-Pocket 6) | SM8750 (Odin 3)")
         self.refresh_async()
 
     # --- UI helpers -----------------------------------------------------
@@ -179,31 +193,64 @@ class MainWindow(Gtk.Window):
         dialog.destroy()
         return response == Gtk.ResponseType.OK
 
+    def ask_compile_profile(self, version: str) -> CompileProfile | None:
+        """Choose Generic / SM8550 / SM8750 before compile."""
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            flags=0,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text=f"Compile profile for Mesa {version}",
+        )
+        dialog.format_secondary_text(
+            "Choose how to build this library:\n\n"
+            "• Generic — stock Mesa, no device patches (other devices may work).\n"
+            "• SM8550 — Odin 2 / Thor / R-Pocket 6 (Batocera + ROCKNIX SM8550 patches).\n"
+            "• SM8750 — Odin 3 (Batocera + ROCKNIX SM8750 patches).\n\n"
+            "For SM8550 / SM8750 you will next choose whether to apply patches."
+        )
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Generic", 100)
+        dialog.add_button("SM8550", 101)
+        dialog.add_button("SM8750", 102)
+        dialog.set_default_response(101)
+        response = dialog.run()
+        dialog.destroy()
+        if response == 100:
+            return CompileProfile.GENERIC
+        if response == 101:
+            return CompileProfile.SM8550
+        if response == 102:
+            return CompileProfile.SM8750
+        return None
+
     def ask_patch_choice(
         self,
         version: str,
+        platform: str,
         patches: list[RocknixPatch],
         *,
         recompile: bool,
     ) -> PatchChoice:
-        """Warn about community patches and let the user apply, skip, or cancel."""
         action = "Recompile" if recompile else "Compile"
+        src = platform_sources(platform)
         dialog = Gtk.MessageDialog(
             transient_for=self,
             flags=0,
             message_type=Gtk.MessageType.WARNING,
             buttons=Gtk.ButtonsType.NONE,
-            text=f"Batocera + ROCKNIX patches for Mesa {version}",
+            text=f"{platform} patches for Mesa {version}",
         )
-
         lines = [
+            f"Devices: {src.devices}",
+            "",
             "Patch sources checked:",
             "",
-            "  Batocera (Qualcomm / SM8550):",
-            f"    {BATOCERA_PATCHES_URL}",
+            f"  Batocera ({platform}):",
+            f"    {src.batocera_url}",
             "",
-            "  ROCKNIX (SM8550):",
-            f"    {ROCKNIX_PATCHES_URL}",
+            f"  ROCKNIX ({platform}):",
+            f"    {src.rocknix_url}",
             "",
             "Patches found from those sources:",
             summarize_patches(patches),
@@ -240,7 +287,7 @@ class MainWindow(Gtk.Window):
             remote: list[RemoteVersion] = []
             try:
                 remote = fetch_remote_versions()
-            except Exception as exc:  # noqa: BLE001 — show in UI
+            except Exception as exc:  # noqa: BLE001
                 error = exc
             GLib.idle_add(self._on_refresh_done, remote, error)
 
@@ -251,10 +298,13 @@ class MainWindow(Gtk.Window):
         if error:
             self.append_log(f"Failed to fetch releases: {error}")
             self.show_error("Could not fetch Mesa versions", str(error))
-            self._remote = []
+            self._remote = [RemoteVersion(version=DEVEL_VERSION)]
         else:
             self._remote = remote
-            self.append_log(f"Found {len(remote)} Mesa versions >= 25.0.0")
+            numeric = [r for r in remote if not r.is_devel]
+            self.append_log(
+                f"Found {len(numeric)} Mesa versions >= 25.0.0 (+ devel tip)"
+            )
         self.rebuild_list()
         return False
 
@@ -277,7 +327,11 @@ class MainWindow(Gtk.Window):
             "Original backup: present" if has_original_backup() else "Original backup: not created yet"
         )
 
-        missing = filter_missing(self._remote, local)
+        missing = [
+            item
+            for item in filter_missing(self._remote, local)
+            if not is_devel(item.version)
+        ]
         if missing:
             newest = missing[0].version
             extra = f" (+{len(missing) - 1} more)" if len(missing) > 1 else ""
@@ -306,7 +360,7 @@ class MainWindow(Gtk.Window):
 
         ordered = sorted(
             versions.values(),
-            key=lambda row: tuple(map(int, row.version.split("."))),
+            key=lambda row: version_sort_key(row.version),
             reverse=True,
         )
         if not ordered:
@@ -331,9 +385,17 @@ class MainWindow(Gtk.Window):
         labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         title = Gtk.Label()
         mark = "  • active" if row.active else ""
-        title.set_markup(f"<b>Mesa {row.version}</b>{mark}")
+        if is_devel(row.version):
+            title.set_markup(f"<b>Mesa devel</b> (git tip){mark}")
+        else:
+            title.set_markup(f"<b>Mesa {row.version}</b>{mark}")
         title.set_xalign(0)
-        if row.local:
+        if is_devel(row.version):
+            if row.local:
+                state = "Development build — may be unstable · Install or Recompile"
+            else:
+                state = "Development tip — may be unstable · compile required"
+        elif row.local:
             state = "Stored locally — Install or Recompile"
         else:
             state = "Not stored — compile required"
@@ -347,7 +409,7 @@ class MainWindow(Gtk.Window):
         if row.local:
             recompile_btn = Gtk.Button(label="Recompile")
             recompile_btn.set_tooltip_text(
-                "Rebuild this version and choose again whether to apply community patches"
+                "Rebuild and choose profile / patches again"
             )
             recompile_btn.connect("clicked", self._on_recompile, row.version)
             box.pack_end(recompile_btn, False, False, 0)
@@ -374,7 +436,11 @@ class MainWindow(Gtk.Window):
 
     def _on_compile_latest_missing(self, *_args) -> None:
         local = local_version_set()
-        missing = filter_missing(self._remote, local)
+        missing = [
+            item
+            for item in filter_missing(self._remote, local)
+            if not is_devel(item.version)
+        ]
         if not missing:
             return
         self._start_compile(missing[0].version, recompile=False)
@@ -390,34 +456,66 @@ class MainWindow(Gtk.Window):
             return
 
         action = "Recompile" if recompile else "Compile"
-        intro = (
-            f"This will rebuild Mesa {version} and replace the copy under ~/MESA-Drivers/."
-            if recompile
-            else (
-                "This downloads the official Mesa source, builds only "
-                "libvulkan_freedreno.so, stores it under ~/MESA-Drivers/, "
-                "then deletes the temporary build directory."
+        if is_devel(version):
+            intro = (
+                "WARNING: Mesa devel is a rolling development tip from git.\n"
+                "It may crash, glitch, or break Vulkan apps.\n\n"
+                f"Source: {MESA_GIT_URL}\n"
+                f"Stored as: ~/MESA-Drivers/{DEVEL_VERSION}/\n\n"
+                "Only use this if you want to test the latest upstream code."
             )
-        )
-        if not self.confirm(
-            f"{action} Mesa {version}?",
-            intro
-            + "\n\nNext you will be asked whether to apply community patches (if any).\n"
-            "The build may take a long time and needs build dependencies installed.",
-        ):
+            if not self.confirm(f"{action} Mesa devel (unstable)?", intro):
+                return
+        else:
+            intro = (
+                f"This will rebuild Mesa {version} and replace the copy under ~/MESA-Drivers/."
+                if recompile
+                else (
+                    "This downloads the official Mesa source, builds only "
+                    "libvulkan_freedreno.so, stores it under ~/MESA-Drivers/, "
+                    "then deletes the temporary build directory."
+                )
+            )
+            if not self.confirm(
+                f"{action} Mesa {version}?",
+                intro
+                + "\n\nNext you will choose a compile profile "
+                "(Generic / SM8550 / SM8750).\n"
+                "The build may take a long time and needs build dependencies installed.",
+            ):
+                return
+
+        profile = self.ask_compile_profile(version)
+        if profile is None:
+            self.append_log("Compile cancelled (no profile selected)")
             return
 
+        self.append_log(f"Compile profile: {PROFILE_LABELS[profile]}")
+
+        if profile == CompileProfile.GENERIC:
+            self.set_busy(True)
+            self._run_compile(version, apply_patches=False, rocknix_patches=[])
+            return
+
+        platform = profile.value
         self.set_busy(True)
-        self.append_log(f"Checking Batocera + ROCKNIX patches before {action.lower()}…")
+        self.append_log(f"Checking Batocera + ROCKNIX {platform} patches…")
 
         def worker() -> None:
             patches: list[RocknixPatch] = []
             error: Exception | None = None
             try:
-                patches = fetch_patches(DEFAULT_PLATFORM)
+                patches = fetch_patches(platform)
             except Exception as exc:  # noqa: BLE001
                 error = exc
-            GLib.idle_add(self._on_patches_checked, version, recompile, patches, error)
+            GLib.idle_add(
+                self._on_patches_checked,
+                version,
+                recompile,
+                platform,
+                patches,
+                error,
+            )
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -425,16 +523,15 @@ class MainWindow(Gtk.Window):
         self,
         version: str,
         recompile: bool,
+        platform: str,
         patches: list[RocknixPatch],
         error: Exception | None,
     ) -> bool:
-        # Stay "busy" until the user answers; unlock if they cancel.
         if error:
-            self.append_log(f"Could not fetch community patches: {error}")
+            self.append_log(f"Could not fetch {platform} patches: {error}")
             if not self.confirm(
-                "Could not check community patches",
-                f"{error}\n\n"
-                "Continue compiling without patches?",
+                f"Could not check {platform} patches",
+                f"{error}\n\nContinue compiling without patches?",
             ):
                 self.set_busy(False)
                 return False
@@ -444,28 +541,35 @@ class MainWindow(Gtk.Window):
 
         if patches:
             self.append_log(
-                f"Community patches: {len(patches)} — "
+                f"{platform} patches: {len(patches)} — "
                 + ", ".join(p.label for p in patches)
             )
-            choice = self.ask_patch_choice(version, patches, recompile=recompile)
+            for line in patch_sources_summary(platform).splitlines():
+                self.append_log(f"  {line}")
+            choice = self.ask_patch_choice(
+                version, platform, patches, recompile=recompile
+            )
             if choice == PatchChoice.CANCEL:
                 self.append_log("Compile cancelled by user")
                 self.set_busy(False)
                 return False
             apply_patches = choice == PatchChoice.APPLY
         else:
-            self.append_log("No community patch files listed")
-            if recompile:
-                if not self.confirm(
-                    f"Recompile Mesa {version}?",
-                    "No community patches are listed right now.\n"
-                    "Continue and compile without patches?",
-                ):
-                    self.set_busy(False)
-                    return False
+            self.append_log(f"No {platform} patch files listed")
+            if recompile and not self.confirm(
+                f"Recompile Mesa {version}?",
+                f"No {platform} patches are listed right now.\n"
+                "Continue and compile without patches?",
+            ):
+                self.set_busy(False)
+                return False
             apply_patches = False
 
-        self._run_compile(version, apply_patches=apply_patches, rocknix_patches=patches)
+        self._run_compile(
+            version,
+            apply_patches=apply_patches,
+            rocknix_patches=patches,
+        )
         return False
 
     def _run_compile(
@@ -476,7 +580,8 @@ class MainWindow(Gtk.Window):
         rocknix_patches: list[RocknixPatch],
     ) -> None:
         mode = "with patches" if apply_patches else "without patches"
-        self.append_log(f"Starting compile for Mesa {version} ({mode})…")
+        label = "devel" if is_devel(version) else version
+        self.append_log(f"Starting compile for Mesa {label} ({mode})…")
 
         def worker() -> None:
             error: Exception | None = None
@@ -496,23 +601,30 @@ class MainWindow(Gtk.Window):
 
     def _on_compile_done(self, version: str, error: Exception | None) -> bool:
         self.set_busy(False)
+        label = "devel" if is_devel(version) else version
         if error:
-            self.append_log(f"Compile failed for {version}: {error}")
+            self.append_log(f"Compile failed for {label}: {error}")
             self.show_error("Compile failed", str(error))
         else:
-            self.append_log(f"Compile finished for {version}")
+            self.append_log(f"Compile finished for {label}")
         self.rebuild_list()
         return False
 
     def _on_install(self, _button: Gtk.Button, version: str) -> None:
         if self._busy:
             return
+        warning = ""
+        if is_devel(version):
+            warning = (
+                "\n\nWARNING: This is a development build and may be unstable."
+            )
         if not self.confirm(
             f"Install Mesa {version}?",
             f"This will replace:\n{SYSTEM_LIBRARY}\n\n"
             "Your system password will be requested.\n"
             "On the first change, the current system library is backed up to "
-            f"{DRIVERS_DIR}/original-system-lib/.",
+            f"{DRIVERS_DIR}/original-system-lib/."
+            + warning,
         ):
             return
 

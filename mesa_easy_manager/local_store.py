@@ -17,7 +17,7 @@ from .constants import (
     original_library,
     version_library,
 )
-from .versions import parse_version
+from .versions import is_devel, parse_version, version_sort_key
 
 
 def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
@@ -56,15 +56,18 @@ def list_local_versions() -> list[LocalVersion]:
             continue
         if entry.name == ORIGINAL_DIR.name:
             continue
-        try:
-            parse_version(entry.name)
-        except ValueError:
-            continue
+        if is_devel(entry.name):
+            pass
+        else:
+            try:
+                parse_version(entry.name)
+            except ValueError:
+                continue
         candidate = LocalVersion(version=entry.name, path=entry)
         if candidate.available:
             versions.append(candidate)
 
-    versions.sort(key=lambda item: parse_version(item.version), reverse=True)
+    versions.sort(key=lambda item: version_sort_key(item.version), reverse=True)
     return versions
 
 

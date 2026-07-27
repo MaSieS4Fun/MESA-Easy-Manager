@@ -1,7 +1,8 @@
 # MESA Easy Manager
 
 
-<img width="962" height="709" alt="HOHLfqOWgAA7J5b" src="https://github.com/user-attachments/assets/5567214e-944e-49b6-9b9d-8f4299816be1" />
+<img width="1068" height="851" alt="mesaa" src="https://github.com/user-attachments/assets/9beedab8-9273-4e5a-95ed-1389e6985a23" />
+
 
 
 GTK application for **aarch64 Linux** (Adreno / Turnip) that switches **only**:

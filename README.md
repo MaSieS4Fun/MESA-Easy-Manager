@@ -13,7 +13,7 @@ GTK application for **aarch64 Linux** (Adreno / Turnip) that switches **only**:
 
 It does **not** replace the rest of the system Mesa stack.
 
-Designed for devices such as the **AYN Odin 2 (QCS8550 / Adreno 740)**, where some games and emulators work better on specific Mesa releases.
+Designed for devices such as the **AYN Odin 2 (QCS8550 - QCS8750 / Adreno 740 - 830)**, where some games and emulators work better on specific Mesa releases.
 
 ---
 

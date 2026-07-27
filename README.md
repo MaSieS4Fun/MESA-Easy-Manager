@@ -51,7 +51,7 @@ Optional patches applied at compile time are downloaded from these upstream proj
 | Branch | [`next`](https://github.com/ROCKNIX/distribution/tree/next) |
 | Path | [`projects/ROCKNIX/packages/graphics/mesa/patches/SM8550`](https://github.com/ROCKNIX/distribution/tree/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550) |
 | Patch | [`0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch`](https://github.com/ROCKNIX/distribution/blob/next/projects/ROCKNIX/packages/graphics/mesa/patches/SM8550/0001-freedreno-ir3-vulkan-disable-bindless-ubo-const-lowering.patch) |
-| Purpose | IR3 bindless UBO const-lowering fix for SM8550 / Adreno 740 |
+| Purpose | IR3 bindless UBO const-lowering fix for SM8550 SM8750 / Adreno 740 - 830 |
 
 ### Recommended combination
 
